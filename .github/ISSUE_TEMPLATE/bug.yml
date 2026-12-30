@@ -1,0 +1,31 @@
+name: Something's broken
+description: Splat did something it shouldn't, or didn't do something it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: A picture or recording helps a lot. Check it doesn't show anything private.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: "1. Point at the notch\n2. ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Splat and macOS versions
+      description: "Splat's: select it in Applications and press ⌘I. macOS: Apple menu → About This Mac."
+      placeholder: Splat 0.9.5, macOS 26.1
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Which Mac? For sending problems, both Macs and how they're connected
+      placeholder: MacBook Air M2 and MacBook Pro M4, same Wi-Fi

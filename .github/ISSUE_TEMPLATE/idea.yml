@@ -1,0 +1,11 @@
+name: I have an idea
+description: Something that would make Splat better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What's the idea, and when would you use it?
+      description: Splat stays small on purpose, so the moment you'd need it matters most.
+    validations:
+      required: true

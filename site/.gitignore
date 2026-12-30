@@ -1,0 +1,4 @@
+node_modules
+public/Splat*.dmg
+public/Splat*.zip
+public/latest.json
