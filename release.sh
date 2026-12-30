@@ -12,8 +12,7 @@ check() { xcrun notarytool submit "$1" --keychain-profile splat --wait --timeout
 (cd rust && CARGO_TARGET_DIR="$out/cargo" cargo test --quiet --locked)
 SPLAT_SIGN_ID="$id" ./build.sh
 ditto -c -k --keepParent "$app" "$out/check.zip"; check "$out/check.zip"; xcrun stapler staple -q "$app"; rm "$out/check.zip"
-stage="$out/dmg"; rm -rf "$stage"; mkdir -p "$stage"; ditto "$app" "$stage/Splat.app"; ln -s /Applications "$stage/Applications"
-hdiutil create -quiet -volname Splat -srcfolder "$stage" -ov -format UDZO "$out/Splat.dmg"; rm -rf "$stage"
+./pack.sh "$app" "$out/Splat.dmg"
 codesign --force --sign "$id" --timestamp "$out/Splat.dmg"; check "$out/Splat.dmg"; xcrun stapler staple -q "$out/Splat.dmg"
 spctl -a -t exec -vv "$app"; spctl -a -t open --context context:primary-signature -vv "$out/Splat.dmg"
 

@@ -21,7 +21,7 @@ body:
     attributes:
       label: Splat and macOS versions
       description: "Splat's: select it in Applications and press ⌘I. macOS: Apple menu → About This Mac."
-      placeholder: Splat 0.9.5, macOS 26.1
+      placeholder: Splat 1.0.0, macOS 26.1
     validations:
       required: true
   - type: input

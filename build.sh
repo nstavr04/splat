@@ -24,7 +24,6 @@ xattr -cr "$app"
 stamp=""; [ -n "${SPLAT_SIGN_ID:-}" ] && stamp="--timestamp"
 codesign --force --sign "${SPLAT_SIGN_ID:--}" $stamp --options runtime --entitlements "$here/Splat.entitlements" "$app"
 if [ "${1:-}" = "dmg" ]; then
-  stage="$out/dmg"; rm -rf "$stage"; mkdir -p "$stage"; cp -R "$app" "$stage/"; ln -s /Applications "$stage/Applications"
-  hdiutil create -quiet -volname Splat -srcfolder "$stage" -ov -format UDZO "$out/Splat.dmg"; cp "$out/Splat.dmg" "$here/Splat.dmg"; rm -rf "$stage"
+  "$here/pack.sh" "$app" "$out/Splat.dmg"; cp "$out/Splat.dmg" "$here/Splat.dmg"
 fi
 echo "$app"

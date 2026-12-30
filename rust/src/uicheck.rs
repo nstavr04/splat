@@ -1,5 +1,5 @@
 //! `--ui DIR --file F[,F2] --do practice|scrape|snap|notch|push|settings|shortcut|look`: plays the real windows with real events, over a painted backdrop and only its own windows are ever in a picture.
-use crate::{app, checks::arg, hotkey, knock, mac::*, mess, net::*, pile, settings, sling::{self, Target}};
+use crate::{app, checks::arg, hello, hotkey, install, knock, mac::*, mess, net::*, pile, settings, sling::{self, Target}};
 use objc2::{rc::Retained, runtime::AnyObject, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_core_foundation::{CFArray, CFRetained, CGPoint};
@@ -49,7 +49,7 @@ fn grown() -> String { sling::with(|s| format!("open, friends showing {}", s.ful
 pub fn run(dir: &str) {
     TESTING.store(true, Relaxed); crate::stock::warm(); app().setActivationPolicy(NSApplicationActivationPolicy::Accessory); let what = arg("--do").unwrap_or_default(); let dir = dir.to_string();
     let files: Vec<PathBuf> = arg("--file").unwrap_or_default().split(',').filter(|f| !f.is_empty()).map(PathBuf::from).collect();
-    after(0.2, move || match what.as_str() { "settings" => window_tabs(dir), "shortcut" => shortcut(), "look" => look(files), "notch" => door(files), "push" => push(files), "film" => film(files), "pick" => pick(files), "stranger" => stranger(), "cog" => cog(), "service" => service(files), "pace" => pace(files), "gift" => gifts(files), _ => play_it(files, &what) }); app().run()
+    after(0.2, move || match what.as_str() { "settings" => window_tabs(dir), "shortcut" => shortcut(), "look" => look(files), "notch" => door(files), "push" => push(files), "film" => film(files), "pick" => pick(files), "stranger" => stranger(), "cog" => cog(), "service" => service(files), "pace" => pace(files), "gift" => gifts(files), "movein" => move_in(files), "hello" => welcome(), _ => play_it(files, &what) }); app().run()
 }
 fn shortcut() {
     thread_local!(static N: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }); hotkey::FIRE.set(|| N.set(N.get() + 1)); let m = NSEventModifierFlags::Command | NSEventModifierFlags::Control | NSEventModifierFlags::Shift;
@@ -98,6 +98,19 @@ fn service(files: Vec<PathBuf>) {
     let send = move || { let pb = NSPasteboard::pasteboardWithUniqueName(); pb.clearContents(); let u: Vec<_> = files.iter().map(|f| objc2::runtime::ProtocolObject::from_retained(url(f))).collect(); pb.writeObjects(&NSArray::from_retained_slice(&u)); let _: () = unsafe { objc2::msg_send![&*d, throwFiles: &*pb, userData: None::<&NSString>, error: std::ptr::null_mut::<*mut NSString>()] }; };
     let again = send.clone(); let say = |what: &str| println!("{what}: open {}, files {}", sling::is_open(), sling::with(|s| s.files.len()).unwrap_or(0));
     send(); after(2., move || { say("from nothing"); shot("service"); sling::hide(); sling::present(vec![], false, true) }); after(2.8, move || { say("empty one out"); again() }); after(4.6, move || { say("added to it"); quit() });
+}
+/// Fresh from the download: `--file` is the app and `--into` where it goes. One plain click is enough.
+fn move_in(files: Vec<PathBuf>) {
+    let f = screen().unwrap().frame(); std::mem::forget(backdrop(false)); HAND.set(Some(pt(f.size.width * 0.3, f.size.height * 0.4))); assert!(arg("--into").is_some(), "say where with --into"); install::offer(files[0].clone());
+    after(1.4, || { println!("waiting: takes clicks {}", sling::with(|s| !s.panel.ignoresMouseEvents()).unwrap()); shot("movein-1") }); after(2.15, || shot("movein-2-tug"));
+    after(2.6, || { let r = sling::with(|s| s.rest()).unwrap(); HAND.set(Some(r)); mouse(NSEventType::LeftMouseDown, r); mouse(NSEventType::LeftMouseDragged, pt(r.x + 30., r.y - 200.)) }); after(2.9, || shot("movein-3-pull")); after(3.1, || { mouse(NSEventType::LeftMouseDragged, sling::with(|s| s.rest()).unwrap()) });
+    after(3.3, || { mouse(NSEventType::LeftMouseUp, sling::with(|s| s.rest()).unwrap()); }); after(3.65, || shot("movein-4-fly")); after(6., || { println!("away {}", !sling::is_open()); quit() });
+}
+/// The board a newcomer gets: a yes, then a no that's put right in System Settings.
+fn welcome() {
+    std::mem::forget(backdrop(false)); hello::open(); after(1.2, || { shot("hello-1"); after(0.3, || hello::press(220., 48.)) }); after(2.6, || { println!("asking {:?}", hello::state()); shot("hello-2-asking"); after(0.3, || hello::FAKE.set([Some(true), None])) });
+    after(4., || { println!("friends allowed {:?}", hello::state()); hello::FAKE.set([Some(true), Some(false)]) }); after(4.8, || { println!("folder refused {:?}", hello::state()); shot("hello-3-no"); after(0.3, || hello::FAKE.set([Some(true), Some(true)])) });
+    after(5.6, || { println!("put right {:?}", hello::state()); shot("hello-4-done"); after(0.2, || hello::press(404., 254.)) }); after(6.4, || { println!("gone {}", !hello::is_open()); quit() });
 }
 /// The cog on the stall opens Settings.
 fn cog() {

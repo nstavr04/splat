@@ -19,7 +19,7 @@ fn ours(app: &Path) -> bool {
     let rule = format!("=anchor apple generic and identifier \"{ID}\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{TEAM}\"");
     !ID.is_empty() && !TEAM.is_empty() && Command::new("/usr/bin/codesign").args(["--verify", "--strict", "--deep", "-R", &rule]).arg(app).output().is_ok_and(|o| o.status.success())
 }
-fn version(app: &Path) -> Option<String> { let o = Command::new("/usr/bin/plutil").args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"]).arg(app.join("Contents/Info.plist")).output().ok()?; o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()) }
+pub fn version(app: &Path) -> Option<String> { let o = Command::new("/usr/bin/plutil").args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"]).arg(app.join("Contents/Info.plist")).output().ok()?; o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()) }
 /// The version of a waiting app that's allowed in, checked again every time it matters.
 fn good(app: &Path) -> Option<String> { if !ours(app) { return None } version(app).filter(|v| newer(v, mine())) }
 
@@ -35,7 +35,7 @@ pub fn start() {
     std::thread::spawn(|| { std::thread::sleep(Duration::from_secs(20)); loop { if prefs::on("autoUpdate") { if let Some(v) = look() { *READY.lock().unwrap() = Some(v) } } std::thread::sleep(Duration::from_secs(86_400)) } });
 }
 /// Swaps the waiting app in. The old one is kept until the new one is in place.
-fn swap(new: &Path, app: &Path, old: &Path) -> std::io::Result<()> {
+pub fn swap(new: &Path, app: &Path, old: &Path) -> std::io::Result<()> {
     let _ = fs::remove_dir_all(old); fs::rename(app, old)?; if let Err(e) = fs::rename(new, app) { fs::rename(old, app)?; return Err(e) } Ok(())
 }
 /// Puts a waiting update in place and starts it. True means this copy should stop.

@@ -24,16 +24,17 @@ const REACH: f64 = 210.;
 const TUCKED: f64 = -0.5;
 
 #[derive(Clone)]
-pub enum Target { Friend(Peer), AirDrop /* no Splat on their Mac: normal AirDrop, no mess */, Me /* practice */ }
+pub enum Target { Friend(Peer), AirDrop /* no Splat on their Mac: normal AirDrop, no mess */, Me /* practice */, Home /* Applications: Splat throws itself in */ }
 impl Target {
-    fn seat(&self) -> Option<&str> { match self { Target::Friend(p) => Some(&p.id), Target::AirDrop => None, Target::Me => Some("me") } }
+    fn seat(&self) -> Option<&str> { match self { Target::Friend(p) => Some(&p.id), Target::AirDrop => None, Target::Me => Some("me"), Target::Home => None } }
     fn side(&self) -> Side { self.seat().and_then(prefs::seat).unwrap_or(Side::Ahead) }
-    pub fn name(&self) -> &str { match self { Target::Friend(p) => &p.name, Target::AirDrop => "AirDrop it", Target::Me => "Yourself" } }
+    pub fn name(&self) -> &str { match self { Target::Friend(p) => &p.name, Target::AirDrop => "AirDrop it", Target::Me => "Yourself", Target::Home => "Applications" } }
     fn key(&self) -> String { format!("to:{}", self.seat().unwrap_or("airdrop")) }
     /// A round street sign: their initial, or for AirDrop its waves.
     fn disc(&self) -> Pic {
-        let rim = match self { Target::AirDrop => art::BLUE, Target::Me => art::SUN, Target::Friend(p) => [art::RED, art::LEAF, 0xFF9E55, 0x9A7BE0][p.id.bytes().map(usize::from).sum::<usize>() % 4] }; let mut o = art::sign(rim, 0xFFFFFF);
+        let rim = match self { Target::AirDrop => art::BLUE, Target::Me | Target::Home => art::SUN, Target::Friend(p) => [art::RED, art::LEAF, 0xFF9E55, 0x9A7BE0][p.id.bytes().map(usize::from).sum::<usize>() % 4] }; let mut o = art::sign(rim, 0xFFFFFF);
         let s = match self { Target::AirDrop => { let v: Vec<Vec<P>> = [10f32, 19., 28.].iter().map(|r| (0..7).map(|i| { let a = (i as f32 - 3.) * 0.27; (60. + r * a.sin(), 47. + r * a.cos()) }).collect()).chain([vec![(60., 46.)]]).collect(); o.pen(&v.iter().map(|v| &v[..]).collect::<Vec<_>>(), 5., ink::LINE, 2., 0.); return pic(&o) }
+            Target::Home => { art::folder(&mut o); return pic(&o) }
             Target::Me => "ME".into(), Target::Friend(p) => p.name.chars().take(1).collect::<String>() };
         let k = if s.len() == 2 { 25. } else { 36. }; if let Some((v, w)) = ink::letters(&s, k, 0.) { let v: Vec<Vec<P>> = v.iter().map(|m| m.iter().map(|p| (p.0 + 60. - w / 2., p.1 + 60. - k / 2.)).collect()).collect(); o.pen(&v.iter().map(|v| &v[..]).collect::<Vec<_>>(), 5.4, ink::LINE, 2., 0.); return pic(&o) }
         let d = pic(&o); draw(120., 120., 2., |c| { CGContext::draw_image(Some(c), rect(0., 0., 120., 120.), Some(&d)); put_words(&s.to_uppercase(), pt(60., 61.), 42., &color(ink::LINE, 1.)) })
@@ -41,7 +42,7 @@ impl Target {
 }
 
 /// What has to happen once the slingshot has let go of its own state: these can open other windows and wait there.
-pub enum Act { None, Hide, Pick, Settings, Throw(Target), Flop(&'static str, f64) }
+pub enum Act { None, Hide, Quit, Pick, Settings, Throw(Target), Flop(&'static str, f64) }
 
 // MARK: The view. It only passes on what the hand does.
 define_class!(
@@ -102,7 +103,7 @@ impl Toy {
 pub enum Phase { Idle, Pulling, Flying, Flopping, Result }
 pub struct Sling {
     pub panel: Retained<KeyPanel>, id: u64, beat: Option<Beat>, pub size: CGSize, mouth: CGPoint /* top middle, inside the notch */, hang: f64, solid: bool,
-    pub phase: Phase, pub files: Vec<PathBuf>, pub ammo: Ammo, practice: bool, /** Friends are showing. */ pub full: bool, pub targets: Vec<Target>, pub fixed: bool, message: String,
+    pub phase: Phase, pub files: Vec<PathBuf>, pub ammo: Ammo, practice: bool, /** What's in it is Splat itself, on its way to Applications. */ moving_in: bool, /** Friends are showing. */ pub full: bool, pub targets: Vec<Target>, pub fixed: bool, message: String,
     /// How far the arms are out, and how open the stall is.
     out: Spring, goal: f64, open: Spring, pop: Spring, closing: Option<f64>, visited: bool, near: f64,
     pull: [Spring; 2], lean: Spring, jelly: Spring, lift: [Spring; 2],
@@ -119,7 +120,7 @@ thread_local! {
 pub fn with<R>(f: impl FnOnce(&mut Sling) -> R) -> Option<R> { SLING.with(|s| s.try_borrow_mut().ok()?.as_mut().map(f)) }
 fn act(f: impl FnOnce(&mut Sling) -> Act) {
     match with(f).unwrap_or(Act::None) {
-        Act::None => {} Act::Hide => hide(), Act::Settings => { play(Sound::Pop); crate::settings::open() }
+        Act::None => {} Act::Hide => hide(), Act::Quit => crate::mac::app().terminate(None), Act::Settings => { play(Sound::Pop); crate::settings::open() }
         // It stays out while you're looking for a file, and the clicks go to that window.
         Act::Pick => { with(|s| s.picking = true); let f = choose(false, None, "Load"); with(|s| { s.picking = false; s.near = now() }); if is_open() || !f.is_empty() { present(f, false, true) } }
         Act::Throw(t) => throw(t), Act::Flop(why, power) => {
@@ -144,6 +145,14 @@ pub fn present(files: Vec<PathBuf>, practice: bool, key: bool) {
     s.add(&load, quiet); s.tick(0.001); s.panel.orderFrontRegardless(); if key { s.panel.makeKeyWindow() } SLING.set(Some(s));
 }
 
+/// Fresh from the download: the slingshot comes right out with Splat in it, and Applications to throw it at.
+pub fn move_in(app: PathBuf) {
+    let Some(screen) = screen() else { return }; hide(); let mut s = Sling::new(&screen); s.moving_in = true; s.ammo = Ammo::Tomato; (s.targets, s.fixed, s.full, s.goal) = (vec![Target::Home], true, true, 1.);
+    s.add(&[app], true); s.tick(0.001); s.panel.orderFrontRegardless(); s.panel.makeKeyWindow(); SLING.set(Some(s));
+}
+
+pub fn let_go() { act(|s| s.key(36, "")) }
+
 impl Sling {
     fn new(screen: &NSScreen) -> Sling {
         let m = mtm(); let home = screen.frame(); let all = rect(0., 0., home.size.width, home.size.height); let n = notch(screen); let mouth = pt(mid(n).x - home.origin.x, home.size.height);
@@ -162,7 +171,7 @@ impl Sling {
         let takes: Vec<Vec<Pic>> = ALL.iter().map(|a| (0..art::TAKES).map(|k| Art::Toy(*a, k).pic()).collect()).collect(); let toys = takes.iter().map(|k| Toy::new(sprite(&on, Some(&k[0]), 100., 100.), c)).collect();
         prepare(["MEGA SPLAT", "Easy now…", "IT'S GOING TO SNAP!!"].map(|s| Look::say(s, 32., 2)).into()); COUNT.set(COUNT.get() + 1); let t = now();
         Sling { panel, id: COUNT.get(), beat: Some(frames(|| { with(|s| { let t = now(); s.beat(t) }).map(|a| act(|_| a)); })), size: home.size, mouth, hang: n.size.height + 66., solid: false,
-            phase: Phase::Idle, files: vec![], ammo, practice: false, full: false, targets: vec![], fixed: false, message: String::new(),
+            phase: Phase::Idle, files: vec![], ammo, practice: false, moving_in: false, full: false, targets: vec![], fixed: false, message: String::new(),
             out: Spring::at(TUCKED), goal: 0., open: Spring::at(0.15), pop: Spring::at(0.2), closing: None, visited: false, near: t,
             pull: Default::default(), lean: Spring::default(), jelly: Spring::default(), lift: Default::default(),
             hovering: false, pressing: false, picking: false, grabbed: c, moving: None, moved: c, t0: t, noted: -9., busy: t, last: t, from: c, to: c, step: 0, strain: None, snapped: false, seen: c, stirred: t,
@@ -193,7 +202,7 @@ impl Sling {
     pub fn reach(&mut self) { if !self.full { self.full = true; self.refresh() } self.goal = 1.; self.busy = now() }
     fn collapse(&mut self) { self.full = false; self.phase = Phase::Idle; self.goal = 0.; self.near = now(); self.targets.clear(); self.busy = now() }
     /// After a pull too small to be a throw: stay out if they came nearly all the way.
-    fn settle(&mut self) { if self.full && self.goal > 0.6 { self.goal = 1. } else { self.collapse() } }
+    fn settle(&mut self) { if self.moving_in || (self.full && self.goal > 0.6) { self.goal = 1. } else { self.collapse() } }
     fn refresh(&mut self) {
         if self.fixed || !self.full { return } let friends: Vec<_> = app::peers().into_iter().map(Target::Friend).collect(); let none = friends.is_empty();
         self.targets = if self.practice { vec![Target::Me] } else { friends.into_iter().chain(none.then_some(Target::AirDrop)).chain(none.then_some(Target::Me)).collect() };
@@ -212,6 +221,7 @@ impl Sling {
     // MARK: Choosing, placing, pulling
     fn key(&mut self, code: u16, c: &str) -> Act {
         if !matches!(self.phase, Phase::Idle | Phase::Pulling) { return Act::None } self.busy = now();
+        if self.moving_in { return match code { 53 => Act::Quit, 36 | 49 | 76 if self.phase == Phase::Idle => self.release(), _ => Act::None } }
         if code == 53 { if self.phase == Phase::Pulling { self.phase = Phase::Idle; self.settle() } else if self.full && !self.practice { self.collapse() } else { self.closing = Some(now()) } }
         else if let (Phase::Idle, Ok(n @ 1..)) = (self.phase, c.parse::<usize>()) { self.choose(n - 1) } Act::None
     }
@@ -225,7 +235,7 @@ impl Sling {
             }
         }
         if gap(p, self.pouch()) < if self.full { 85. } else { 56. } { self.phase = Phase::Pulling; self.grabbed = p; self.step = 0; self.strain = None; return Act::None }
-        if !self.full { return Act::None }
+        if !self.full || self.moving_in { return Act::None }
         if let Some(i) = (0..self.targets.len()).find(|i| self.targets[*i].seat().is_some() && gap(self.position(*i), p) < 65.) { self.moving = Some(i); self.moved = p } else { self.collapse() }
         Act::None
     }
@@ -257,6 +267,7 @@ impl Sling {
     fn release(&mut self) -> Act {
         let k = self.power().min(1.); self.lean.v += if self.pull[0].x < 0. { -260. } else { 260. } * k; self.phase = Phase::Idle;
         if self.files.is_empty() { if self.far() < 5. { return Act::Pick } play(Sound::Boing); self.note("Drop a file in first"); return Act::None }
+        if self.moving_in && self.power() < MIN_POWER { self.pull = [Spring::at(0.), Spring::at(-0.7 * FULL_PULL)] } // a click will do: it can't miss
         if self.power() < 0.15 { self.settle(); return Act::None } play(Sound::Boing); buzz(); self.dust(self.pouch(), 3); let aimed = self.aimed_at_release(); self.from = self.pouch(); self.t0 = now();
         let Some(i) = aimed else { self.flop(); return Act::None };
         let hit = self.position(i); self.to = match self.targets[i].side() { // past the friend and right off the edge of the screen
@@ -274,13 +285,13 @@ impl Sling {
     // MARK: Every beat
     fn beat(&mut self, t: f64) -> Act {
         if self.phase == Phase::Idle && self.moving.is_none() { self.refresh() }
-        self.strain = if self.phase == Phase::Pulling && self.power() >= 1.5 { self.strain.or(Some(t)) } else { None };
+        self.strain = if !self.moving_in && self.phase == Phase::Pulling && self.power() >= 1.5 { self.strain.or(Some(t)) } else { None };
         if self.strain.is_some_and(|s| t - s > PATIENCE) { self.snapped = true; self.strain = None; play(Sound::Snap); self.lean.v += 500.; self.from = self.pouch(); self.t0 = t; self.flop() }
         if self.phase == Phase::Flopping && t - self.t0 > 0.75 { return if self.snapped { Act::Flop("It snapped!", 0.8) } else { Act::Flop("Pull harder!", 0.1) } }
         let p = self.hand(); if gap(p, self.seen) > 0.5 { self.seen = p; self.stirred = t } let near = t - self.stirred < 1.2 && self.over(p, 60.); let held = matches!(self.phase, Phase::Idle | Phase::Pulling);
         // Only ours to click where there's something of ours; walk away from an empty one and it goes back in.
         if self.picking { self.near = t; self.busy = t } let over = self.over(p, 14.) && !self.picking; if over { self.visited = true; self.near = t } else if !self.full { self.hovering = false }
-        let solid = held && !self.picking && self.closing.is_none() && (self.full || over || self.pressing); if solid != self.solid { self.solid = solid; self.panel.setIgnoresMouseEvents(!solid) }
+        let solid = held && !self.picking && self.closing.is_none() && (if self.moving_in { gap(p, self.pouch()) < 95. || self.pressing } else { self.full || over || self.pressing }); if solid != self.solid { self.solid = solid; self.panel.setIgnoresMouseEvents(!solid) }
         if let Some(c) = self.closing { if t - c > 0.30 { return Act::Hide } }
         else if self.phase == Phase::Idle && !self.full && self.files.is_empty() && self.visited && !self.pressing && t - self.near > 0.45 && t - self.noted > 2. { self.closing = Some(t) }
         let quiet = !self.full && self.phase == Phase::Idle && self.closing.is_none() && !self.hovering && !near && t - self.busy > 1.6; let dt = t - self.last;
@@ -294,6 +305,7 @@ impl Sling {
         if away { self.goal = TUCKED } let g = self.goal; self.out.to(g, 190., 17., dt); self.pop.to(if away { 0. } else { 1. }, 260., 17., dt);
         self.open.to(if !tray { 0.1 } else if self.hovering { 1.06 } else { 1. }, 230., if tray { 15. } else { 24. }, dt);
         if !pulling { for s in &mut self.pull { s.to(0., 620., 14., dt) } }
+        if self.moving_in && self.phase == Phase::Idle && l > 0. && (t - self.t0) % 2.4 > 1.9 { self.pull[1].to(-95., 900., 20., dt) } // tugs at itself, to show how
         self.lean.to(if pulling { -8. * (self.pull[0].x / 300.).clamp(-1., 1.) } else { 0. }, 700., 9., dt);
         self.jelly.to(if self.hovering { -0.10 } else { 0. }, 420., 11., dt);
         let r = self.rest(); let pull = if self.phase == Phase::Idle { ((190. - gap(p, r)) / 190.).max(0.) * 0.10 * l } else { 0. }; // the ball leans towards your hand
@@ -314,10 +326,11 @@ impl Sling {
             for (i, g) in self.targets.iter().enumerate() { let p = self.position(i); let n = g.name(); let n = if n.chars().count() > 14 { n.chars().take(13).collect::<String>() + "…" } else { n.into() }; add(&g.key(), Look::say(n, 14., 1).pill(pt(p.x, p.y - if self.aimed() == Some(i) { 84. } else { 70. }))) }
             let r = self.pouch(); let power = self.power(); // the words follow the ball, where you're looking
             if self.phase == Phase::Idle {
+                if self.moving_in { add("how", Look::say("Pull me down and let go", 22., 1).pill(pt(self.rest().x, self.rest().y - 150.))); add("why", Look::say("I'll move into Applications and open myself.", 14., 0).pill(pt(self.rest().x, self.rest().y - 196.))); return v }
                 let hint = match self.targets.iter().find(|g| matches!(g, Target::Friend(_)) && g.seat().is_some_and(|s| prefs::seat(s).is_none())) { Some(g) => format!("Drag {} to the side they're sitting on", g.name()), None if crate::bonjour::blocked() => "macOS is hiding your friends. Allow Splat under Privacy, Local Network.".into(), None if matches!(self.targets.first(), Some(Target::AirDrop)) => "Nobody nearby has Splat. AirDrop works without it.".into(), _ => String::new() };
                 if !hint.is_empty() { add("hint", Look::say(hint, 14., 0).pill(pt(r.x, r.y - 104.))) }
             } else if self.phase == Phase::Pulling {
-                let s = if power >= 1.5 { "IT'S GOING TO SNAP!!" } else if power > 1.25 { "Easy now…" } else if power >= 1. { "MEGA SPLAT" } else { "" };
+                let s = if self.moving_in { "" } else if power >= 1.5 { "IT'S GOING TO SNAP!!" } else if power > 1.25 { "Easy now…" } else if power >= 1. { "MEGA SPLAT" } else { "" };
                 let k = self.strain.map_or(0., |s| ((t - s) / PATIENCE).min(1.)); let q = k * 26. + (power - 1.).max(0.) * 8.; let j = || (fastrand::f64() - 0.5) * q;
                 if !s.is_empty() { add("say", Look::say(s, 32., 2).pill(pt(r.x + j(), r.y - 112. + j()))) }
             }
@@ -389,6 +402,7 @@ fn throw(target: Target) {
                 mess::tease(ammo, power, angle, side.opposite(), "You splatted yourself!", mess::Gift { name: format!("From {} (you)", prefs::my_name()), lines, label, answer })
             }) });
         }
+        Target::Home => { with(|s| s.show("Moving in…".into())); if let Some(a) = files.into_iter().next() { crate::install::go(a) } }
         Target::AirDrop => {
             hide(); come_forward(); let u: Vec<Retained<AnyObject>> = files.iter().map(|f| url(f).into()).collect(); let u = NSArray::from_retained_slice(&u);
             match NSSharingService::sharingServiceNamed(unsafe { NSSharingServiceNameSendViaAirDrop }) { Some(s) if unsafe { s.canPerformWithItems(Some(&u)) } => unsafe { s.performWithItems(&u) }, _ => { alert("AirDrop isn't available", "Turn on Wi-Fi and Bluetooth, then try again.", &["OK"]); } }

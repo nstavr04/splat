@@ -24,6 +24,9 @@ extern "C" {
 static BLOCKED: AtomicBool = AtomicBool::new(false);
 /// Someone clicked Don't Allow when macOS asked about the local network. Goes back to false by itself once they allow it.
 pub fn blocked() -> bool { BLOCKED.load(Ordering::Relaxed) }
+static SEEN: AtomicBool = AtomicBool::new(false);
+/// Something has turned up on the local network, even if only ourselves, so macOS is letting us look.
+pub fn seen() -> bool { SEEN.load(Ordering::Relaxed) }
 unsafe fn text(p: Str) -> String { if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into() } }
 
 /// Our name on the network, for as long as this lives. If the discovery service restarts or isn't there yet, it asks again until friends can see us.
@@ -51,7 +54,7 @@ struct Found { seen: Vec<Service>, lost: bool, tell: Box<dyn FnMut(&[Service])> 
 pub fn browse(tell: impl FnMut(&[Service]) + 'static) {
     unsafe extern "C" fn on(_: Ref, flags: u32, iface: u32, err: i32, name: Str, _: Str, domain: Str, ctx: *mut c_void) {
         let f = &mut *(ctx as *mut Found); if err != 0 { f.lost = true; if err == REFUSED { BLOCKED.store(true, Ordering::Relaxed) } return }
-        BLOCKED.store(false, Ordering::Relaxed); let s = Service { name: text(name), domain: text(domain), iface };
+        BLOCKED.store(false, Ordering::Relaxed); SEEN.store(true, Ordering::Relaxed); let s = Service { name: text(name), domain: text(domain), iface };
         f.seen.retain(|x| *x != s); if flags & ADD != 0 { f.seen.push(s) }
         if flags & MORE == 0 { (f.tell)(&f.seen) }
     }

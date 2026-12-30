@@ -1,5 +1,5 @@
 //! The menu bar icon and everything that can open the slingshot.
-use crate::{art::{Ammo, ALL}, hotkey, identity::Identity, mac::*, mess, net::*, prefs, settings, sling, sound::Sound, update};
+use crate::{art::{Ammo, ALL}, hello, hotkey, identity::Identity, install, mac::*, mess, net::*, prefs, settings, sling, sound::Sound, update};
 use block2::RcBlock;
 use objc2::{define_class, msg_send, rc::Retained, runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject}, sel, MainThreadOnly};
 use objc2_app_kit::*;
@@ -76,7 +76,7 @@ define_class!(
     unsafe impl NSApplicationDelegate for Delegate {
         #[unsafe(method(applicationDidFinishLaunching:))] fn launched(&self, _n: &NSNotification) { self.start() }
         /// Opening Splat again (Spotlight, Applications) brings the slingshot up.
-        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))] fn reopen(&self, _a: &NSApplication, _v: bool) -> bool { sling::present(vec![], false, true); false }
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))] fn reopen(&self, _a: &NSApplication, _v: bool) -> bool { if let Some(a) = install::loose() { if !sling::is_open() { install::offer(a) } } else if !hello::is_open() { sling::present(vec![], false, true) } false }
     }
     unsafe impl NSMenuDelegate for Delegate { #[unsafe(method(menuNeedsUpdate:))] fn update(&self, m: &NSMenu) { self.fill(m) } }
     unsafe impl NSWindowDelegate for Delegate {}
@@ -92,7 +92,7 @@ define_class!(
         #[unsafe(method(network:))] fn network(&self, _s: Option<&AnyObject>) { open_page("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") }
         #[unsafe(method(update:))] fn renew(&self, _s: Option<&AnyObject>) { update::restart() }
         #[unsafe(method(duck:))] fn duck(&self, _s: Option<&AnyObject>) { prefs::set_on("paused", !prefs::on("paused")) }
-        #[unsafe(method(practice:))] fn practice(&self, _s: Option<&AnyObject>) { let f = std::env::temp_dir().join("invoice.txt"); if std::fs::write(&f, "You owe me one snowball.\n").is_ok() { sling::present(vec![f], true, true) } }
+        #[unsafe(method(practice:))] fn practice(&self, _s: Option<&AnyObject>) { practice() }
         /// Right-click a file in Finder → Throw with Splat.
         #[unsafe(method(throwFiles:userData:error:))] fn service(&self, pb: &NSPasteboard, _d: Option<&NSString>, e: *mut *mut NSString) {
             let f = files_on(pb); if f.is_empty() { if !e.is_null() { unsafe { *e = Retained::autorelease_ptr(ns("Nothing to throw")) } } return } on_main(move || sling::present(f, false, true))
@@ -103,6 +103,12 @@ define_class!(
         #[unsafe(method(performDragOperation:))] fn dropped(&self, d: &ProtocolObject<dyn NSDraggingInfo>) -> bool { glow(false); let f = files_on(&d.draggingPasteboard()); let ok = !f.is_empty(); if ok { on_main(move || sling::present(f, false, true)) } ok }
     }
 );
+pub fn practice() { let f = std::env::temp_dir().join("invoice.txt"); if std::fs::write(&f, "You owe me one snowball.\n").is_ok() { sling::present(vec![f], true, true) } }
+/// Starts looking for friends. The first time, this is what makes macOS ask about the local network.
+pub fn look_around() {
+    static ONCE: std::sync::Once = std::sync::Once::new(); let Some(n) = net() else { return };
+    ONCE.call_once(|| { std::thread::spawn(move || if let Err(e) = n.start() { let e = e.to_string(); on_main(move || { alert("Splat can't look for friends", &e, &["OK"]); }) }); })
+}
 /// The menu, right where you clicked on the stall.
 pub fn menu_at(e: &NSEvent, v: &NSView) { let Some(d) = ME.with_borrow(|m| m.as_ref().map(|m| m.0.clone())) else { return }; let m = NSMenu::new(mtm()); d.fill(&m); NSMenu::popUpContextMenu_withEvent_forView(&m, e, v) }
 fn glow(on: bool) { ME.with_borrow(|m| if let Some(b) = m.as_ref().and_then(|m| m.1.button(mtm())) { b.highlight(on) }) }
@@ -110,12 +116,14 @@ fn glow(on: bool) { ME.with_borrow(|m| if let Some(b) = m.as_ref().and_then(|m| 
 impl Delegate {
     pub fn new() -> Retained<Delegate> { unsafe { msg_send![Delegate::alloc(mtm()), init] } }
     fn start(&self) {
-        warm_up(); crate::stock::warm(); app().setMainMenu(Some(&settings::menu_bar(self))); let dir = prefs::home();
+        warm_up(); crate::stock::warm(); if let Some(a) = install::loose() { return install::offer(a) } app().setMainMenu(Some(&settings::menu_bar(self))); let dir = prefs::home();
         let me = match Identity::load(Some(&dir)) { Ok(i) => i, Err(e) => { alert("Splat couldn't start", &format!("It couldn't save its security key: {e}"), &["OK"]); return app().terminate(None) } };
         update::start();
-        let n = Net::new(me, Arc::new(Me)); let _ = NET.set(n.clone()); std::thread::spawn(move || if let Err(e) = n.start() { let e = e.to_string(); on_main(move || { alert("Splat can't look for friends", &e, &["OK"]); }) });
-
-        std::thread::spawn(|| { let _ = std::fs::read_dir(prefs::inbox()); }); // macOS asks once if Splat may use Downloads: better now than in the middle of a splat
+        let n = Net::new(me, Arc::new(Me)); let _ = NET.set(n);
+        let why = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent().and_then(|e| -> Option<Retained<NSAppleEventDescriptor>> { unsafe { msg_send![&e, paramDescriptorForKeyword: u32::from_be_bytes(*b"prdt")] } }).map(|d| d.enumCodeValue().to_be_bytes());
+        let quiet = matches!(why.as_ref(), Some(b"lgit" | b"svit")); let moved = install::moved(); let hello = moved || (!quiet && hello::due());
+        // macOS asks once about each of these. A newcomer gets the board first, which asks for one at a time.
+        if !hello { look_around(); hello::ask_folder() }
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength); item.setAutosaveName(Some(&ns("Splat"))); // remembers where you drag it
         if let Some(b) = item.button(mtm()) {
             b.setImage(Some(&mark())); b.setToolTip(Some(&ns("Splat"))); unsafe { b.setTarget(Some(self)); b.setAction(Some(sel!(clicked:))) } b.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
@@ -127,9 +135,8 @@ impl Delegate {
         let ears = [listen(NSEventMask::LeftMouseDown, || DRAGS.set(dragged_board().changeCount())), listen(NSEventMask::LeftMouseDragged, dragging), listen(NSEventMask::MouseMoved, hover)];
         unsafe { app().setServicesProvider(Some(self)) } NSUpdateDynamicServices(); // or macOS may keep sending right-clicks to an older copy of Splat
         ME.set(Some((self.retain_me(), item, ears.into_iter().flatten().collect())));
-        // Quiet when macOS starts it at login or for a right-click; otherwise say hello.
-        let why = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent().and_then(|e| -> Option<Retained<NSAppleEventDescriptor>> { unsafe { msg_send![&e, paramDescriptorForKeyword: u32::from_be_bytes(*b"prdt")] } }).map(|d| d.enumCodeValue().to_be_bytes());
-        if !matches!(why.as_ref(), Some(b"lgit" | b"svit")) { sling::present(vec![], false, true) }
+        // Quiet when macOS starts it at login or for a right-click. Just moved in: it lands with a splat, which slides off before the board asks anything.
+        if moved { install::eject(); mess::hit(Ammo::Tomato, 0.9, 0., Side::Ahead, vec![], Some("I'm in!")); after(2.3, mess::shoo); after(2.9, hello::open) } else if hello { hello::open() } else if !quiet { sling::present(vec![], false, true) }
     }
     fn retain_me(&self) -> Retained<Delegate> { use objc2::Message; self.retain() }
     fn fill(&self, m: &NSMenu) {
@@ -147,14 +154,14 @@ impl Delegate {
 fn shortcut() { if sling::is_busy() { return } if sling::is_open() { return sling::fold() } hotkey::selection(|f| sling::present(f, false, true)) }
 fn dragged_board() -> Retained<NSPasteboard> { NSPasteboard::pasteboardWithName(unsafe { NSPasteboardNameDrag }) }
 fn dragging() {
-    if sling::is_open() || !prefs::on("dragTrigger") { return } let b = dragged_board(); if b.changeCount() == DRAGS.get() || !b.types().is_some_and(|t| t.iter().any(|t| *t == *unsafe { NSPasteboardTypeFileURL })) { return }
+    if sling::is_open() || hello::is_open() || !prefs::on("dragTrigger") { return } let b = dragged_board(); if b.changeCount() == DRAGS.get() || !b.types().is_some_and(|t| t.iter().any(|t| *t == *unsafe { NSPasteboardTypeFileURL })) { return }
     let Some(s) = screen() else { return }; let n = notch(&s); if gap(pointer(), pt(mid(n).x, n.origin.y + n.size.height)) < 230. { sling::present(vec![], false, false) }
 }
 /// Runs on every mouse move, so it only compares numbers. It has to stay there for a moment: passing by doesn't count.
 pub fn hover() {
     thread_local! { static DOORS: RefCell<(f64, Vec<CGRect>)> = const { RefCell::new((-9., vec![])) }; static KNOCKED: Cell<bool> = const { Cell::new(false) }; }
     let inside = || { let p = pointer(); DOORS.with_borrow_mut(|d| { if now() - d.0 > 3. { *d = (now(), NSScreen::screens(mtm()).iter().map(|s| { let (n, bare) = (notch(&s), s.safeAreaInsets().top < 1.); let h = if bare { 4. } else { n.size.height }; rect(n.origin.x, n.origin.y + n.size.height - h, n.size.width, h + 2.) }).collect()) } d.1.iter().any(|r| holds(*r, p)) }) };
-    if KNOCKED.get() || !inside() || sling::is_open() || NSEvent::pressedMouseButtons() != 0 || !prefs::on("notchTrigger") { return }
+    if KNOCKED.get() || !inside() || sling::is_open() || hello::is_open() || NSEvent::pressedMouseButtons() != 0 || !prefs::on("notchTrigger") { return }
     KNOCKED.set(true); after(0.12, move || { KNOCKED.set(false); if inside() && !sling::is_open() { sling::present(vec![], false, false) } });
 }
 /// The Splat mark for the menu bar.

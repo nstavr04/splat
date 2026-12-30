@@ -22,6 +22,8 @@ Everything is in `rust/src/`. No game engine, no image files, no sound files: th
 | `sling.rs` | The slingshot: notch, stall, pulling, aiming, throwing |
 | `mess.rs` | The splat on the receiving Mac: flight, impact, scraping, melting |
 | `knock.rs` | The board that asks: catch or duck? |
+| `install.rs` | Opened from the download: Splat throws itself into Applications and opens again from there |
+| `hello.rs` | The board a newcomer gets, which has macOS ask for one thing at a time |
 | `sheet.rs` | Pictures shared straight with the graphics chip, so wiping stays smooth |
 | `stock.rs` | Draws everything reused in the background at launch, so opening is instant |
 | `ink.rs` | The pen: flat colour, one black line, a wobble, hand-drawn letters |
@@ -60,6 +62,8 @@ Splat --ui DIR --file A,B --do notch       # hover, leave, click-through
 Splat --ui DIR --file A,B --do pick        # click the ball, choose a file, Load, and Cancel
 Splat --ui DIR --file A,B --do service     # right-click → Throw with Splat
 Splat --ui DIR --do cog                    # the cog on the stall opens Settings
+Splat --ui DIR --file Splat.app --into DIR --do movein   # throwing itself into Applications
+Splat --ui DIR --do hello                  # the first-time board, a yes and a no
 Splat --ui DIR --do stranger               # typing can't answer the first question about someone new
 Splat --ui DIR --file A,B --do practice    # a whole throw; also gift, scrape, snap, settings, shortcut
 Splat --ui DIR --file A,B --do pace        # frames per second and the worst pause, stage by stage
@@ -69,6 +73,12 @@ Splat --catch DIR                          # receive; send with --throw A,B --po
 ```
 
 Pictures are made of the check's own windows over a painted wallpaper, so nobody's screen can end up in one.
+
+To play the real install without touching the Splat you use, open the disk and run `open -n /Volumes/Splat/Splat.app --args --into DIR`. It throws itself after a moment.
+
+## The disk
+
+`pack.sh` makes it: one painted window (`Splat --disk DIR` draws it) with only Splat in it. macOS can't open an app by itself after it's dragged to Applications, so there's nothing to drag: you double-click, and Splat does the moving. Where things sit in the window is saved in `disk.layout`; `./pack.sh layout APP` makes that again.
 
 ## Updates
 

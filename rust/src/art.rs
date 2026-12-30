@@ -135,6 +135,17 @@ pub fn arm(take: usize) -> Image {
 pub fn patch() -> Image { let mut o = Image::new(240, 120); let a = |k: f32, r: f32| { let t = (k - 0.5) * 2.1; (60. + (50. + r) * t.sin(), 66. - (46. + r) * t.cos()) }; let v: Vec<P> = (0..8).map(|i| a(i as f32 / 7., 0.)).collect(); o.ink(&line(&v, 20.), &ink(0x7A4632, PEN), 2., false); let s: Vec<Vec<P>> = (1..8).map(|i| vec![a(i as f32 / 9., 1.), a(i as f32 / 9. + 0.05, 1.)]).collect(); o.pen(&pens(&s), 2.6, CREAM, 2., 0.); o }
 /// A round street sign, 120 × 120 points at 2×.
 pub fn sign(rim: u32, face: u32) -> Image { let mut o = Image::new(240, 240); o.ink(&[ball(60., 60., 50.)], &ink(rim, PEN), 2., false); o.ink(&[ball(60., 60., 37.)], &ink(face, PEN * 0.75), 2., false); o.pen(&[&[(26., 82.)], &[(98., 48.)], &[(93., 40.)]], 3.6, LINE, 2., 0.); o }
+/// The Applications folder, for the middle of a sign.
+pub fn folder(o: &mut Image) { o.ink(&[Piece::Rect((38., 58.), (60., 82.), 4.), Piece::Rect((38., 42.), (82., 76.), 4.)], &ink(SKY, 3.6), 2., false); if let Some((v, w)) = letters("A", 17., 0.) { let v: Vec<Vec<P>> = v.into_iter().map(|m| m.into_iter().map(|p| (p.0 + 60. - w / 2., p.1 + 50.)).collect()).collect(); o.pen(&pens(&v), 3.4, LINE, 2., 0.) } }
+/// What's behind Splat when you open the download, 560 × 400 points. The app itself sits in the middle, at (280, 215) from the top.
+pub fn disk(ds: f32) -> Image {
+    let (w, h) = (560., 400.); let mut o = Image::new((w * ds) as usize, (h * ds) as usize); o.px.fill(0xffFFD4A6); let c = (280., 178.);
+    for i in 0..12 { let a = i as f32 / 12. * TAU + 0.1; let at = |a: f32| (c.0 + a.cos() * 600., c.1 + a.sin() * 600.); o.ink(&[Piece::Poly(vec![c, at(a), at(a + TAU / 24.)])], &flat(0xBBDFFF), ds, false) }
+    let mut shout = |s: &str, size: f32, y: f32| if let Some((v, long)) = letters(s, size, 1.) { let v: Vec<Vec<P>> = v.into_iter().map(|m| m.into_iter().map(|p| (p.0 + (w - long) / 2., p.1 + y)).collect()).collect(); o.pen(&pens(&v), size * 0.34, LINE, ds, 0.); o.pen(&pens(&v), size * 0.2, SUN, ds, 0.) };
+    shout("DOUBLE-CLICK ME", 34., 326.);
+    for (x, k) in [(96., 1.), (464., -1.)] { let v: Vec<P> = [(0., 60.), (8., 22.), (44., 0.)].iter().map(|p| (x + p.0 * k, 200. + p.1)).collect(); let head = [(x + 28. * k, 217.), (x + 48. * k, 199.), (x + 26. * k, 186.)]; for (t, c) in [(17., LINE), (9., 0xFFFFFF)] { o.pen(&[&v, &head[..2], &head[1..]], t, c, ds, 1.) } }
+    for (x, y, r) in [(40., 60., 13.), (70., 34., 7.), (520., 70., 11.), (492., 36., 16.), (36., 300., 8.), (528., 292., 9.)] { o.ink(&[ball(x, y, r)], &ink(RED, PEN), ds, false) } o
+}
 /// The dots that show where it's going, 24 × 24 points at 2×.
 pub fn dot() -> Image { let mut o = Image::new(48, 48); o.ink(&[ball(12., 12., 8.)], &Ink { wob: 0.5, ..ink(0xFFFFFF, 3.4) }, 2., false); o }
 /// A puff of dust in three drawings, 100 × 100 points at 2×: whole, breaking up, nearly gone.

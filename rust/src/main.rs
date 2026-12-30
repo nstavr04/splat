@@ -1,4 +1,4 @@
-mod app; mod art; mod bonjour; mod checks; mod hotkey; mod identity; mod ink; mod knock; mod mac; mod mess; mod net; mod parcel; mod pile; mod prefs; mod settings; mod signs; mod sheet;
+mod app; mod art; mod bonjour; mod checks; mod hello; mod hotkey; mod identity; mod ink; mod install; mod knock; mod mac; mod mess; mod net; mod parcel; mod pile; mod prefs; mod settings; mod signs; mod sheet;
 mod sling;
 mod stock; mod sound; mod uicheck; mod update; mod web;
 /// The app, unless a check is asked for. `--art DIR` draws everything and writes every sound to a folder, so it can be looked at.
@@ -6,7 +6,8 @@ fn main() {
     prefs::start();
     if let Some(d) = checks::arg("--ui") { return uicheck::run(&d) }
     if let Some(d) = checks::arg("--site") { return site(&d) }
-    let Some(d) = checks::arg("--art") else { return if checks::arg("--catch").or(checks::arg("--throw")).is_some() { checks::run() } else if update::apply() { return } else { app::run() } }; let mut sheet = ink::Image::new(1760, 1560);
+    if let Some(d) = checks::arg("--disk") { for (n, k) in [("disk.png", 1.), ("disk@2x.png", 2.)] { mac::save_png(&mac::pic(&art::disk(k)), &format!("{d}/{n}")) } return }
+    let Some(d) = checks::arg("--art") else { return if checks::arg("--catch").or(checks::arg("--throw")).is_some() { checks::run() } else if install::loose().is_none() && update::apply() { return } else { app::run() } }; let mut sheet = ink::Image::new(1760, 1560);
     let mut stamp = |i: &ink::Image, x: f32, y: f32, s: f32| sheet.blit(i, x, y, s, s, 0., 1., false);
     for (k, a) in art::ALL.into_iter().enumerate() {
         stamp(&a.toy(5., 0), 110. + k as f32 * 210., 110., 0.5);
