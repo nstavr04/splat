@@ -27,7 +27,7 @@ footer nav{font-size:14px;margin-top:2px}
 .page img{height:72px;width:auto}
 .page h1{font-size:34px;margin:18px 0 10px}.page h2{font-size:21px;margin:22px 0 4px}.page p,.page li{margin-bottom:9px}.page ul{padding-left:22px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-.soon,.soon:hover,.soon:active{cursor:default;transform:none}
+.big small{font-size:.7em;opacity:.75;margin-left:4px}
 .play{position:relative}
 .links{position:absolute;left:20px;right:20px;bottom:max(8px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;pointer-events:none}
 .corner{display:inline-flex;align-items:center;gap:7px;min-height:44px;font-size:16px;text-decoration:none;white-space:nowrap;pointer-events:auto}

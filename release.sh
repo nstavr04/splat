@@ -19,4 +19,5 @@ spctl -a -t exec -vv "$app"; spctl -a -t open --context context:primary-signatur
 
 # The website: the download, what the updater fetches, and what it reads to know there's something new.
 rm -f "$pub"/Splat-*.zip; cp "$out/Splat.dmg" "$here/Splat.dmg"; cp "$out/Splat.dmg" "$pub/Splat.dmg"; ditto -c -k --keepParent "$app" "$pub/Splat-$v.zip"; printf '{"version":"%s"}\n' "$v" > "$pub/latest.json"
+sed -i '' "s|<small id=\"version\">[^<]*<|<small id=\"version\">$v<|" "$pub/index.html"
 if [ "${1:-}" = "live" ]; then (cd site && ./deploy.sh); else echo "Ready: Splat.dmg, version $v. To put it online: ./release.sh live"; fi

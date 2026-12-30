@@ -7,7 +7,7 @@
 **Slingshot files onto a friend's Mac.**<br>
 Like AirDrop, but messier.
 
-**Download coming soon** · [Try it in your browser at throwsplat.com](https://throwsplat.com)
+**[Download for Mac](https://throwsplat.com/Splat.dmg)** · [Try it in your browser at throwsplat.com](https://throwsplat.com)
 
 Free. No account, no ads. Works with friends nearby.
 

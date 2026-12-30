@@ -76,7 +76,7 @@ Pictures are made of the check's own windows over a painted wallpaper, so nobody
 
 ## Release it
 
-`./release.sh` builds, signs, has Apple check it, and puts the download in the website. `./release.sh live` also publishes the website; `site/public/.assetsignore` keeps the app itself off it until launch. Raise the version in `Info.plist` and `rust/Cargo.toml` first. Everything secret stays in this Mac's Keychain, nothing is on GitHub.
+`./release.sh` builds, signs, has Apple check it, and puts the download in the website. `./release.sh live` also publishes the website, which is where the app looks for updates. Raise the version in `Info.plist` and `rust/Cargo.toml` first. Everything secret stays in this Mac's Keychain, nothing is on GitHub.
 
 The website is in `site/`. `python3 -m http.server 8790 -d site/public` shows it here. Its pictures come from the app (`Splat --site DIR` writes PNGs, `cwebp -near_lossless 60` makes them small).
 
